@@ -76,3 +76,27 @@ flowchart TD
 | 🔶 | Your fork has its own commits, so it was left as it is |
 | ⚠️ | Could not sync |
 | ⏭️ | Skipped |
+
+## Set it up
+
+**1. Create a token**
+
+A [classic personal access token](https://github.com/settings/tokens/new) with the **`repo`** and **`workflow`** scopes. A fine-grained token works too: all repositories, Contents read and write, Workflows read and write.
+
+**2. Save it in this repo**
+
+**Settings → Secrets and variables → Actions → New repository secret**
+
+| Name | Value |
+|---|---|
+| `SYNC_TOKEN` | the token |
+
+**3. Stay watching**
+
+Keep **Issues** on, and stay **Watching** this repo. That is how the monthly report and the token alert reach you.
+
+**4. Clear old copies**
+
+If a fork still has its own `sync.yml`, delete that file.
+
+To skip a fork, add a variable named `SYNC_EXCLUDE`. Example: `my-experiment,owner/other-fork`.
