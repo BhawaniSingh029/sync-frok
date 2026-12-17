@@ -84,10 +84,12 @@ jobs:
 
           OK=0; ATTN=0; SKIP=0; FAIL=0
           R_OK=(); R_ATTN=(); R_SKIP=(); R_FAIL=(); NOTES=()
-          ok()   { OK=$((OK+1));     R_OK+=("| \`$1\` | ✅ | $2 |");   echo "✅ $1: $2"; }
-          attn() { ATTN=$((ATTN+1)); R_ATTN+=("| \`$1\` | 🔶 | $2 |"); echo "::notice title=$1::$2"; }
-          skip() { SKIP=$((SKIP+1)); R_SKIP+=("| \`$1\` | ⏭️ | $2 |"); echo "⏭️ $1: $2"; }
-          fail() { FAIL=$((FAIL+1)); R_FAIL+=("| \`$1\` | ⚠️ | $2 |"); echo "::warning title=$1::$2"; }
+          # Full name (owner/repo) as a link, so the summary opens that fork.
+          fork_link() { printf '[%s](https://github.com/%s)' "$1" "$1"; }
+          ok()   { OK=$((OK+1));     R_OK+=("| $(fork_link "$1") | ✅ | $2 |");   echo "✅ $1: $2"; }
+          attn() { ATTN=$((ATTN+1)); R_ATTN+=("| $(fork_link "$1") | 🔶 | $2 |"); echo "::notice title=$1::$2"; }
+          skip() { SKIP=$((SKIP+1)); R_SKIP+=("| $(fork_link "$1") | ⏭️ | $2 |"); echo "⏭️ $1: $2"; }
+          fail() { FAIL=$((FAIL+1)); R_FAIL+=("| $(fork_link "$1") | ⚠️ | $2 |"); echo "::warning title=$1::$2"; }
           note() { NOTES+=("$1"); echo "::warning::$1"; }
           alert() { note "$1"; echo "- $1" >> "$ALERT_FILE"; }
           retry() { local n=1; until "$@"; do [ "$n" -ge 3 ] && return 1; sleep $((n*5)); n=$((n+1)); done; }
