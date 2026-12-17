@@ -1,90 +1,143 @@
-# 🔄 Fork Sync
+<p align="center">
+  <img src="https://img.shields.io/badge/sync-daily-6f42c1?style=for-the-badge" alt="Syncs every day">
+  <img src="https://img.shields.io/badge/setup-5%20minutes-2ea44f?style=for-the-badge" alt="Five minute setup">
+  <img src="https://img.shields.io/github/stars/BhawaniSingh029/sync-frok?style=for-the-badge&logo=github&color=f5c518" alt="GitHub stars">
+  <img src="https://img.shields.io/github/forks/BhawaniSingh029/sync-frok?style=for-the-badge&logo=github" alt="GitHub forks">
+</p>
 
-> Fork once, forget forever. Every fork you own stays up to date with its upstream — automatically, every day.
+<h1 align="center">Fork Sync</h1>
 
-One small GitHub Actions workflow, living in this repo, keeps **all** your forks in sync. Your forks need no workflow file of their own, so they stay clean: **0 commits ahead**, no extra files, nothing that looks like your contribution.
+<p align="center">
+  <b>Fork a repo once. Wake up with it already up to date.</b><br>
+  One private repo on your account keeps every fork you own level with upstream.<br>
+  Your forks stay clean: no workflow file, no extra commit, nothing that counts as your contribution.
+</p>
 
----
-
-## ✨ What it does
-
-- 🌅 **Daily sync**: every day at 11:13 AM IST (05:43 UTC), every fork in your account is pulled up to date with its upstream.
-- 🆕 **New forks join automatically**: fork a repo today, and it's part of tomorrow's sync. Nothing to configure.
-- 🛡️ **Safe by default**: if a fork has commits of your own, it is left untouched and flagged for you. Nothing is ever pushed to anyone else's repo.
-- 📬 **Monthly report**: once a month you get an email (via a GitHub issue) listing every fork and its status.
-- 🔑 **Token alerts**: if your token is missing, expired, about to expire (within 14 days) or lacks a scope, you get one alert, which closes itself once fixed.
-- 🔕 **No failure spam**: the run never fails, so GitHub never sends you failure emails.
-- ♾️ **Never falls asleep**: it re-enables itself every run, so GitHub's 60-day inactivity rule can't switch it off.
-
----
-
-## 🚀 Setup (one time, ~5 minutes)
-
-1. **Create a private repo** on GitHub (e.g. `fork-sync`). It must *not* be a fork itself.
-2. **Push this folder** to it:
-   ```bash
-   git remote add origin https://github.com/<your-username>/fork-sync.git
-   git push -u origin main
-   ```
-3. **Create a token**: [classic personal access token](https://github.com/settings/tokens) with the `repo` and `workflow` scopes.
-4. **Save the token** in this repo: *Settings → Secrets and variables → Actions → New repository secret*, named `SYNC_TOKEN`.
-5. **Clean up old per-fork workflows**: if any fork has its own `sync.yml`, delete it from that fork.
-6. **Keep Issues enabled and watch this repo** (the default for your own repos), so the report and alert emails reach you.
-
-That's it! 🎉 Pushing triggers the first run straight away; see the results in the **Actions** tab.
+<p align="center">
+  <a href="https://github.com/BhawaniSingh029/sync-frok/generate"><b>Use this template</b></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/BhawaniSingh029/sync-frok"><b>Star this repo</b></a>
+  &nbsp;·&nbsp;
+  <a href="#-make-it-yours">Set it up</a>
+</p>
 
 ---
 
-## 🎛️ Running it manually
+## Why people star it
 
-Go to **Actions → Sync Forks → Run workflow**. Options:
+Clicking **Sync fork** on ten repositories gets old. This workflow does that click for you, every day, for every fork in your account.
+
+| | You, before | You, after |
+|---|---|---|
+| New commits on upstream | Open each fork and click Sync | Already on your fork by morning |
+| A fork you created yesterday | Easy to forget | Picked up on the next run |
+| A fork with your own commits | Risk of wiping them | Left alone, and flagged for you |
+| Proof it worked | None | A monthly email, plus the Actions summary |
+
+```mermaid
+flowchart TD
+  A[Every day at 11:13 IST] --> B[List every fork you own]
+  B --> C{Does this fork have commits of your own?}
+  C -->|No| D[Fast-forward it to upstream]
+  C -->|Yes| E[Leave it untouched and flag it]
+  D --> F[Summary in Actions and a monthly email]
+  E --> F
+```
+
+## What you get
+
+- **Daily sync** at 11:13 AM IST (05:43 UTC), plus a run whenever you update the workflow file.
+- **New forks join by themselves.** Fork something today, and tomorrow's run includes it. No list to maintain.
+- **Your work is safe.** A fork that is ahead of upstream is never reset unless you ask, and only for the repos you name.
+- **It only writes to your forks.** Upstream repositories are read, never pushed to.
+- **A monthly report** arrives as a GitHub issue, which emails you if you watch the repo.
+- **One token alert.** Missing, expired, expiring within 14 days, or missing the `workflow` scope: one issue, and it closes itself once the token is fixed.
+- **No failure mail.** A problem is reported inside the run. GitHub does not send a red-X email.
+- **It stays awake.** Each run re-enables the workflow, so GitHub's 60-day inactivity rule cannot switch it off.
+
+## Make it yours
+
+You want a **new repo on your account**, kept **private**. A normal fork of this repository stays idle: the workflow skips forks of itself, so the green Fork button will not sync anything.
+
+**1. Copy it onto your account**
+
+Click **[Use this template](https://github.com/BhawaniSingh029/sync-frok/generate)**, name the repo (for example `fork-sync`), and set it to **Private**.
+
+Or create an empty private repo yourself and push this project into it:
+
+```bash
+git clone https://github.com/BhawaniSingh029/sync-frok.git fork-sync
+cd fork-sync
+rm -rf .git
+git init
+git add .
+git commit -m "Start my fork sync"
+git branch -M main
+git remote add origin https://github.com/<your-username>/fork-sync.git
+git push -u origin main
+```
+
+**2. Add a token**
+
+Create a [classic personal access token](https://github.com/settings/tokens/new) with the **`repo`** and **`workflow`** scopes. On your new repo open **Settings → Secrets and variables → Actions → New repository secret**:
+
+| Name | Value |
+|---|---|
+| `SYNC_TOKEN` | the `ghp_...` token |
+
+**3. Watch the first run**
+
+Pushing the workflow starts it. Open the **Actions** tab, click **Sync Forks**, and read the **Summary**. From the next morning it runs on its own.
+
+Keep **Issues** enabled and stay **Watching** the repo (the default when you create it) so the monthly report and token alerts reach your inbox.
+
+If an older fork still contains its own `sync.yml`, delete that file from the fork. One central workflow is the whole point.
+
+## Run it by hand
+
+**Actions → Sync Forks → Run workflow.**
 
 | Option | What it does |
 |---|---|
-| `repos` | Sync only these forks, comma-separated (e.g. `public-apis,owner/repo`). Empty = all forks. |
-| `force` | Reset the forks listed in `repos` to match upstream exactly. ⚠️ **Discards their own commits.** Ignored if `repos` is empty. |
-| `dry_run` | Show what would happen without changing anything. |
-| `send_report` | Send a report issue (and email) right now. |
+| `repos` | Only these forks, comma-separated (`public-apis,owner/repo`). Empty means all of them. |
+| `force` | Make the forks named in `repos` match upstream exactly. This **discards their own commits**. Ignored when `repos` is empty, so a blank run can never wipe your work. |
+| `dry_run` | Print what would happen and change nothing. |
+| `send_report` | Open the report issue now, which emails you. |
 
----
+## Skip a fork
 
-## 🙈 Skipping some forks
+**Settings → Secrets and variables → Actions → Variables → New variable**
 
-Add a repository **variable** (*Settings → Secrets and variables → Actions → Variables*) named `SYNC_EXCLUDE`, with comma-separated fork names:
+| Name | Example |
+|---|---|
+| `SYNC_EXCLUDE` | `my-experiment,owner/other-fork` |
 
-```
-my-experiment,owner/other-fork
-```
+## Read the summary
 
----
-
-## 📊 Reading the report
-
-| Icon | Meaning |
+| | Meaning |
 |---|---|
 | ✅ | In sync with upstream |
-| 🔶 | Needs attention: the fork has its own commits, so it was left untouched. Run manually with `repos` + `force` to reset it. |
-| ⚠️ | Problem: upstream is gone or private, the token has an issue, or the branch is protected. |
-| ⏭️ | Skipped: excluded, archived, or not a fork. |
+| 🔶 | Your fork has its own commits, so it was left as it is. Reset it later with `repos` + `force` if you mean to. |
+| ⚠️ | Could not sync: upstream is missing or private, the token is short a scope, or the branch is protected. |
+| ⏭️ | Skipped: on your exclude list, archived, or not a fork. |
 
----
+## Worth knowing
 
-## 📝 Good to know
+- The **default branch** is what gets synced. Other branches and tags stay as they are.
+- Forks on your **personal account** are found automatically. A fork that lives in an organisation is synced when you pass its full name in `repos`, for example `my-team/some-lib`.
+- If upstream **rewrites history**, your fork shows 🔶 until you reset that one repo with `force`.
+- A brand-new fork is already current. The next morning's run is what keeps it that way. GitHub has no "you just forked this" event to hook.
+- A single huge repository gets **10 minutes** per git fetch or push. If that is not enough, that fork is marked ⚠️ and the rest of the list continues.
 
-- Only each fork's **default branch** is synced; other branches and tags are left alone.
-- Only forks in your **personal account** are found automatically. For a fork inside an organisation, run manually and pass its full name in `repos` (e.g. `my-team/some-lib`).
-- If upstream **rewrites its history** (force-push), your fork shows 🔶 until you reset it with `force`.
-- GitHub can't notify on "new fork created", so a new fork is synced on the next daily run. It's already up to date when created, so nothing is lost.
-- Very large repos get a 10-minute limit per git operation; if one times out, it's marked ⚠️ and the rest carry on.
+## Security
 
----
+Keep **your** copy private. The token is stored as an Actions secret, and this workflow has no pull-request trigger, so outside code never sees it. The token can still read and write your repositories, which is why the repo that holds `SYNC_TOKEN` should be private and limited to you.
 
-## 🔒 Security
+The public project you are reading now is the one to star and copy. Your running copy is the private one.
 
-- The token can access all your repos, so keep this repo **private** and don't give others write access to it.
-- The workflow only writes to **your own forks**, never to any upstream repo.
-- It has no `pull_request` trigger, so outside code can never see the token.
+## Like it?
 
----
-
-<p align="center">Made with ❤️ so you never have to click <b>"Sync fork"</b> again.</p>
+<p align="center">
+  <a href="https://github.com/BhawaniSingh029/sync-frok"><b>★ Star Fork Sync</b></a>
+  &nbsp;&nbsp;so the next person can skip the Sync fork button too.
+</p>
