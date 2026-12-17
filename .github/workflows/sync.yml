@@ -76,6 +76,8 @@ jobs:
       ALERT_FILE: /tmp/fork-sync-alert.md
     steps:
       - name: Sync forks with upstream
+        timeout-minutes: 45
+        continue-on-error: true
         shell: bash
         run: |
           set -uo pipefail
@@ -153,12 +155,12 @@ jobs:
             dir=$(mktemp -d)
             (
               cd "$dir" && git init -q &&
-              git fetch -q --no-tags "https://github.com/$2.git" "+refs/heads/$3:refs/up" &&
-              git fetch -q --no-tags "https://github.com/$1.git" "+refs/heads/$4:refs/fork" &&
+              timeout 600 git fetch -q --no-tags "https://github.com/$2.git" "+refs/heads/$3:refs/up" &&
+              timeout 600 git fetch -q --no-tags "https://github.com/$1.git" "+refs/heads/$4:refs/fork" &&
               if [ "$5" = "true" ]; then
-                git push -q --force "https://github.com/$1.git" "refs/up:refs/heads/$4"
+                timeout 600 git push -q --force "https://github.com/$1.git" "refs/up:refs/heads/$4"
               else
-                git push -q "https://github.com/$1.git" "refs/up:refs/heads/$4"
+                timeout 600 git push -q "https://github.com/$1.git" "refs/up:refs/heads/$4"
               fi
             )
             rc=$?; rm -rf "$dir"; return $rc
