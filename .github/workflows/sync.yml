@@ -1,0 +1,347 @@
+# Central Fork Syncer
+#
+# Lives in its own NON-FORK repo (best: a private repo like `fork-sync`) at .github/workflows/sync.yml.
+# Never put it in a fork: that fork would then show "ahead" of its upstream.
+# Keeps ALL your forks identical to their upstream. Forks need no workflow file of their own,
+# so they stay "0 commits ahead" and nothing counts as your contribution.
+# It only ever writes to YOUR forks, never to any upstream repo.
+#
+# One-time setup:
+#   1. Create a token: classic PAT with scopes `repo` + `workflow`
+#      (or fine-grained: all repos, Contents: Read & write, Workflows: Read & write).
+#   2. Save it in this repo: Settings > Secrets and variables > Actions > New secret `SYNC_TOKEN`.
+#   3. Optional: Settings > Secrets and variables > Actions > Variables > `SYNC_EXCLUDE`
+#      = comma-separated fork names to skip (e.g. my-experiment,owner/other).
+#   4. Delete the old sync.yml from the forks, or run this once with repos=<fork> + force=true to reset it.
+#   5. Keep Issues enabled and "Watch" this repo (default for your own repos) to get the monthly email.
+#
+# Behaviour:
+#   - Syncs once a day; also runs when this file is pushed, or manually from the Actions tab.
+#   - Never fails the run, so GitHub never sends failure emails.
+#   - Once a month it opens a "Fork Sync Report" issue (emailed to you) and closes the previous one.
+#   - Token problems (missing, expired, expiring within 14 days, no `workflow` scope) send ONE
+#     immediate alert issue, which closes itself once the token is fixed.
+#   - Does nothing in forks of this repo.
+#   - Re-enables itself every run so GitHub's 60-day inactivity rule doesn't switch it off.
+name: Sync Forks
+
+on:
+  schedule:
+    # Once a day at 05:43 UTC (11:13 IST): off-peak, away from the 00:00 UTC and top-of-hour cron rush.
+    - cron: "43 5 * * *"
+  push:
+    paths:
+      - ".github/workflows/sync.yml"
+  workflow_dispatch:
+    inputs:
+      repos:
+        description: "Only these forks (comma-separated: public-apis,owner/repo). Empty = all your forks."
+        required: false
+        default: ""
+      force:
+        description: "Reset the forks listed in 'repos' to match upstream exactly (DISCARDS their own commits). Ignored if 'repos' is empty."
+        type: boolean
+        default: false
+      dry_run:
+        description: "Only report what would happen; change nothing."
+        type: boolean
+        default: false
+      send_report:
+        description: "Send a report issue now (you get it by email)."
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+  actions: write
+
+concurrency:
+  group: sync-forks
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: ${{ !github.event.repository.fork }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ secrets.SYNC_TOKEN }}
+      OWNER: ${{ github.repository_owner }}
+      ONLY: ${{ inputs.repos }}
+      FORCE: ${{ inputs.force || 'false' }}
+      DRY_RUN: ${{ inputs.dry_run || 'false' }}
+      EXCLUDE: ${{ vars.SYNC_EXCLUDE }}
+      REPORT_FILE: /tmp/fork-sync-report.md
+      ALERT_FILE: /tmp/fork-sync-alert.md
+    steps:
+      - name: Sync forks with upstream
+        shell: bash
+        run: |
+          set -uo pipefail
+
+          OK=0; ATTN=0; SKIP=0; FAIL=0
+          R_OK=(); R_ATTN=(); R_SKIP=(); R_FAIL=(); NOTES=()
+          ok()   { OK=$((OK+1));     R_OK+=("| \`$1\` | ✅ | $2 |");   echo "✅ $1: $2"; }
+          attn() { ATTN=$((ATTN+1)); R_ATTN+=("| \`$1\` | 🔶 | $2 |"); echo "::notice title=$1::$2"; }
+          skip() { SKIP=$((SKIP+1)); R_SKIP+=("| \`$1\` | ⏭️ | $2 |"); echo "⏭️ $1: $2"; }
+          fail() { FAIL=$((FAIL+1)); R_FAIL+=("| \`$1\` | ⚠️ | $2 |"); echo "::warning title=$1::$2"; }
+          note() { NOTES+=("$1"); echo "::warning::$1"; }
+          alert() { note "$1"; echo "- $1" >> "$ALERT_FILE"; }
+          retry() { local n=1; until "$@"; do [ "$n" -ge 3 ] && return 1; sleep $((n*5)); n=$((n+1)); done; }
+
+          write_report() {
+            {
+              echo "### Fork sync: ✅ $OK in sync · 🔶 $ATTN need attention · ⚠️ $FAIL problems · ⏭️ $SKIP skipped"
+              [ "${DRY_RUN}" = "true" ] && echo "_Dry run — no changes made._"
+              for n in "${NOTES[@]+"${NOTES[@]}"}"; do echo; echo "> ⚠️ $n"; done
+              if [ $((OK+ATTN+SKIP+FAIL)) -gt 0 ]; then
+                echo
+                echo "| Fork | | Result |"
+                echo "|---|---|---|"
+                printf '%s\n' "${R_FAIL[@]+"${R_FAIL[@]}"}" "${R_ATTN[@]+"${R_ATTN[@]}"}" \
+                              "${R_OK[@]+"${R_OK[@]}"}" "${R_SKIP[@]+"${R_SKIP[@]}"}"
+              fi
+            } | tee "$REPORT_FILE" >> "$GITHUB_STEP_SUMMARY"
+          }
+
+          if [ "${FORCE}" = "true" ] && [ -z "${ONLY}" ]; then
+            note "force=true ignored: it only works together with 'repos' (e.g. public-apis), so your own work in other forks is never wiped."
+            FORCE=false
+          fi
+
+          # ---- Token checks ----
+          if [ -z "${GH_TOKEN}" ]; then
+            alert "Secret SYNC_TOKEN is missing — nothing synced. Add a PAT with 'repo' + 'workflow' scopes."
+            write_report; exit 0
+          fi
+          if ! HDRS=$(gh api -i user 2>/dev/null); then
+            alert "SYNC_TOKEN is invalid or expired — nothing synced. Create a new token and update the secret."
+            write_report; exit 0
+          fi
+          SCOPES=$(grep -i '^x-oauth-scopes:' <<<"$HDRS" | cut -d: -f2- | tr -d '\r' | xargs || true)
+          if [ -n "$SCOPES" ] && ! grep -qw workflow <<<"$SCOPES"; then
+            alert "SYNC_TOKEN has no 'workflow' scope (has: $SCOPES). Forks whose upstream changes workflow files can't be synced."
+          fi
+          EXPIRY=$(grep -i '^github-authentication-token-expiration:' <<<"$HDRS" | cut -d: -f2- | tr -d '\r' | xargs || true)
+          if [ -n "$EXPIRY" ] && EXP_TS=$(date -u -d "$EXPIRY" +%s 2>/dev/null); then
+            DAYS_LEFT=$(( (EXP_TS - $(date -u +%s)) / 86400 ))
+            if [ "$DAYS_LEFT" -le 14 ]; then
+              alert "SYNC_TOKEN expires in $DAYS_LEFT day(s) ($EXPIRY). Renew it and update the secret."
+            fi
+          fi
+
+          B64=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$B64"
+          git config --global http.https://github.com/.extraheader "AUTHORIZATION: basic $B64"
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+
+          # ---- Which forks ----
+          if [ -n "${ONLY}" ]; then
+            REPOS=$(tr ',' '\n' <<<"${ONLY}" | sed 's/^ *//;s/ *$//' | grep -v '^$' \
+              | awk -v o="${OWNER}" '{ print (index($0, "/") ? $0 : o "/" $0) }')
+          elif ! REPOS=$(gh api --paginate "user/repos?affiliation=owner&per_page=100" \
+              --jq '.[] | select(.fork and (.archived | not)) | .full_name' 2>/dev/null); then
+            note "Could not list your repositories (GitHub API error). Will retry on the next run."
+            write_report; exit 0
+          fi
+
+          # Fallback when the API can't move the branch: push upstream's branch with git.
+          git_sync() {  # fork parent pbranch fbranch force
+            local dir rc
+            dir=$(mktemp -d)
+            (
+              cd "$dir" && git init -q &&
+              git fetch -q --no-tags "https://github.com/$2.git" "+refs/heads/$3:refs/up" &&
+              git fetch -q --no-tags "https://github.com/$1.git" "+refs/heads/$4:refs/fork" &&
+              if [ "$5" = "true" ]; then
+                git push -q --force "https://github.com/$1.git" "refs/up:refs/heads/$4"
+              else
+                git push -q "https://github.com/$1.git" "refs/up:refs/heads/$4"
+              fi
+            )
+            rc=$?; rm -rf "$dir"; return $rc
+          }
+
+          sync_one() {
+            local fork="$1" info parent pbranch fbranch cmp ahead behind up_sha
+            local name="${fork##*/}" login="${fork%%/*}"
+
+            if [ -n "${EXCLUDE}" ] && tr ',' '\n' <<<"${EXCLUDE}" | sed 's/^ *//;s/ *$//' | grep -qxF -e "$name" -e "$fork"; then
+              skip "$fork" "excluded via SYNC_EXCLUDE"; return
+            fi
+
+            info=$(gh api "repos/$fork" 2>/dev/null) || { fail "$fork" "cannot read repo (renamed, deleted, or no access)"; return; }
+            parent=$(jq -r '.parent.full_name // empty' <<<"$info")
+            [ -z "$parent" ] && { skip "$fork" "not a fork"; return; }
+            [ "$(jq -r .archived <<<"$info")" = "true" ] && { skip "$fork" "archived"; return; }
+
+            pbranch=$(jq -r '.parent.default_branch' <<<"$info")
+            fbranch="$pbranch"
+            if ! gh api "repos/$fork/branches/$fbranch" >/dev/null 2>&1; then
+              fbranch=$(jq -r '.default_branch' <<<"$info")
+            fi
+
+            cmp=$(gh api "repos/$parent/compare/${pbranch}...${login}:${name}:${fbranch}?per_page=1" 2>/dev/null) \
+              || cmp=$(gh api "repos/$parent/compare/${pbranch}...${login}:${fbranch}?per_page=1" 2>/dev/null) \
+              || { fail "$fork" "cannot compare with \`$parent\` (upstream private, deleted or unreachable)"; return; }
+            ahead=$(jq -r '.ahead_by' <<<"$cmp")
+            behind=$(jq -r '.behind_by' <<<"$cmp")
+            up_sha=$(jq -r '.base_commit.sha' <<<"$cmp")
+            if ! [[ "$ahead" =~ ^[0-9]+$ && "$behind" =~ ^[0-9]+$ ]]; then
+              fail "$fork" "unexpected compare response from GitHub"; return
+            fi
+
+            if [ "$ahead" = "0" ] && [ "$behind" = "0" ]; then
+              ok "$fork" "up to date with \`$parent\`"; return
+            fi
+
+            if [ "$ahead" = "0" ]; then
+              if [ "${DRY_RUN}" = "true" ]; then
+                ok "$fork" "would fast-forward $behind commit(s) from \`$parent\` (dry run)"; return
+              fi
+              if { [ "$fbranch" = "$pbranch" ] && retry gh api -X POST "repos/$fork/merge-upstream" -f branch="$fbranch" >/dev/null 2>&1; } \
+                || retry gh api -X PATCH "repos/$fork/git/refs/heads/$fbranch" -f sha="$up_sha" -F force=false >/dev/null 2>&1 \
+                || git_sync "$fork" "$parent" "$pbranch" "$fbranch" false; then
+                ok "$fork" "fast-forwarded $behind commit(s) from \`$parent\`"
+              else
+                fail "$fork" "fast-forward failed (branch protection, or token missing 'workflow' scope)"
+              fi
+              return
+            fi
+
+            if [ "${FORCE}" != "true" ]; then
+              attn "$fork" "has $ahead commit(s) not in \`$parent\` (your own, or upstream rewrote history) and is $behind behind — left untouched; run manually with repos=$name + force=true to reset it"
+              return
+            fi
+            if [ "${DRY_RUN}" = "true" ]; then
+              ok "$fork" "would reset to \`$parent\`, dropping $ahead own commit(s) (dry run)"; return
+            fi
+            if retry gh api -X PATCH "repos/$fork/git/refs/heads/$fbranch" -f sha="$up_sha" -F force=true >/dev/null 2>&1 \
+              || git_sync "$fork" "$parent" "$pbranch" "$fbranch" true; then
+              ok "$fork" "reset to \`$parent\` (dropped $ahead own commit(s))"
+            else
+              fail "$fork" "force reset failed (branch protection, or token missing 'workflow' scope)"
+            fi
+          }
+
+          if [ -z "${REPOS}" ]; then
+            echo "No forks found."
+          else
+            while IFS= read -r repo; do
+              [ -n "$repo" ] && sync_one "$repo"
+              sleep 1
+            done <<<"${REPOS}"
+          fi
+
+          write_report
+          exit 0
+
+      - name: Keep schedule alive
+        if: always()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          WF_FILE=$(basename "${GITHUB_WORKFLOW_REF%@*}")
+          gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/$WF_FILE/enable" >/dev/null 2>&1 \
+            && echo "Workflow kept enabled." \
+            || echo "::notice::Could not refresh workflow enable state (harmless)."
+          exit 0
+
+      - name: Token alert issue
+        if: always()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -uo pipefail
+          ALERT_TITLE="Fork Sync Alert: SYNC_TOKEN needs attention"
+          OPEN=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --author "app/github-actions" \
+            --search "\"$ALERT_TITLE\" in:title" --json number --jq '.[0].number // empty' 2>/dev/null || true)
+
+          if [ -s "$ALERT_FILE" ]; then
+            if [ -n "$OPEN" ]; then
+              echo "Alert #$OPEN already open; not emailing again."
+              exit 0
+            fi
+            {
+              echo "@${OWNER} fork syncing needs your attention:"
+              echo
+              cat "$ALERT_FILE"
+              echo
+              echo "**Fix:** create a classic token with \`repo\` + \`workflow\` scopes, then update the \`SYNC_TOKEN\` secret"
+              echo "(Settings → Secrets and variables → Actions). This issue closes itself once the token works."
+              echo
+              echo "[Run details](${RUN_URL})"
+            } > "$RUNNER_TEMP/alert.md"
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$ALERT_TITLE" --body-file "$RUNNER_TEMP/alert.md" \
+              || echo "::warning::Could not create the alert issue (are Issues enabled in this repo?)."
+          elif [ -n "$OPEN" ]; then
+            gh issue close "$OPEN" --repo "$GITHUB_REPOSITORY" --comment "SYNC_TOKEN works again — closing." >/dev/null 2>&1 || true
+            echo "Closed resolved alert #$OPEN."
+          fi
+          exit 0
+
+      - name: Monthly report issue
+        if: always()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SEND_REPORT: ${{ inputs.send_report || 'false' }}
+          EVENT: ${{ github.event_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -uo pipefail
+          MONTH_TITLE="Fork Sync Report — $(date -u +'%B %Y')"
+
+          if [ "${SEND_REPORT}" = "true" ]; then
+            TITLE="$MONTH_TITLE (manual)"
+          elif [ "${EVENT}" = "schedule" ]; then
+            # First scheduled run of each month sends it, so a skipped run on the 1st doesn't lose the report.
+            if ! EXISTS=$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --author "app/github-actions" \
+                --search "\"$MONTH_TITLE\" in:title" --json title \
+                --jq "map(select(.title == \"$MONTH_TITLE\")) | length" 2>/dev/null); then
+              echo "::notice::Could not check for an existing report (Issues disabled?). Skipping."
+              exit 0
+            fi
+            if [ "${EXISTS:-0}" != "0" ]; then
+              echo "This month's report already sent."
+              exit 0
+            fi
+            TITLE="$MONTH_TITLE"
+          else
+            echo "No report requested."
+            exit 0
+          fi
+
+          BODY_FILE="$RUNNER_TEMP/issue.md"
+          {
+            echo "@${OWNER} fork sync report."
+            echo
+            if [ -s "$REPORT_FILE" ]; then cat "$REPORT_FILE"; else echo "⚠️ No report was produced — check the run log."; fi
+            echo
+            echo "**Legend**"
+            echo "- ✅ in sync with upstream"
+            echo "- 🔶 needs attention — fork has its own commits; left untouched unless you run manually with \`repos\` + \`force\`"
+            echo "- ⚠️ problem — upstream gone/private, token issue, or branch protection"
+            echo "- ⏭️ skipped — excluded, archived, or not a fork"
+            echo
+            echo "[Run details](${RUN_URL})"
+          } > "$BODY_FILE"
+
+          OLD=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --author "app/github-actions" \
+            --search "\"Fork Sync Report\" in:title" --json number,title \
+            --jq '.[] | select(.title | startswith("Fork Sync Report")) | .number' 2>/dev/null || true)
+          for n in $OLD; do
+            gh issue close "$n" --repo "$GITHUB_REPOSITORY" --comment "Superseded by the new report." >/dev/null 2>&1 || true
+          done
+
+          if gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file "$BODY_FILE"; then
+            echo "Report issue created."
+          else
+            echo "::warning::Could not create the report issue (are Issues enabled in this repo?)."
+          fi
+          exit 0
